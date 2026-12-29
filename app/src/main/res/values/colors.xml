@@ -1,0 +1,7 @@
+
+<resources>
+    <color name="glass_background">#171722</color>
+    <color name="glass_surface">#35FFFFFF</color>
+    <color name="glass_accent">#B9A7FF</color>
+    <color name="glass_text">#FFFFFF</color>
+</resources>
