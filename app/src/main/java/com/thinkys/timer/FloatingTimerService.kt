@@ -3,24 +3,33 @@ package com.thinkys.timer
 
 import android.app.Service
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
-import android.os.IBinder
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.CountDownTimer
+import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.widget.LinearLayout
 import android.widget.TextView
 
 class FloatingTimerService : Service() {
 
-    private lateinit var windowManager: WindowManager
-    private var overlay: TextView? = null
+    private lateinit var wm: WindowManager
+    private var overlay: LinearLayout? = null
     private var timer: CountDownTimer? = null
+    private var remaining = 20 * 60 * 1000L
+    private var running = false
+
+    private lateinit var timeText: TextView
+    private lateinit var statusText: TextView
 
     override fun onCreate() {
         super.onCreate()
 
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -34,58 +43,151 @@ class FloatingTimerService : Service() {
         params.x = 30
         params.y = 150
 
-        overlay = TextView(this).apply {
-            text = "20:00"
-            textSize = 25f
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0xCC252535.toInt())
+        val glass = GradientDrawable().apply {
+            setColor(Color.argb(205, 28, 30, 42))
+            cornerRadius = 55f
+            setStroke(2, Color.argb(100, 255, 255, 255))
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(35, 20, 35, 20)
+            background = glass
+            setPadding(38, 24, 38, 24)
+        }
 
-            var initialX = 0f
-            var initialY = 0f
-            var startX = 0
-            var startY = 0
+        val title = TextView(this).apply {
+            text = "THINKYS TIMER"
+            textSize = 11f
+            letterSpacing = 0.18f
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+        }
 
-            setOnTouchListener { view, event ->
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        initialX = event.rawX
-                        initialY = event.rawY
-                        startX = params.x
-                        startY = params.y
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        params.x = startX - (event.rawX - initialX).toInt()
-                        params.y = startY + (event.rawY - initialY).toInt()
-                        windowManager.updateViewLayout(view, params)
-                        true
-                    }
-                    else -> true
+        timeText = TextView(this).apply {
+            text = "20:00"
+            textSize = 29f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, 5, 0, 5)
+        }
+
+        statusText = TextView(this).apply {
+            text = "● RUNNING"
+            textSize = 10f
+            setTextColor(Color.rgb(255, 166, 65))
+            gravity = Gravity.CENTER
+        }
+
+        val controls = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val pause = TextView(this).apply {
+            text = "  PAUSE  "
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(8, 12, 8, 4)
+            setOnClickListener {
+                if (running) {
+                    timer?.cancel()
+                    running = false
+                    statusText.text = "● PAUSED"
+                    text = "  RESUME  "
+                } else {
+                    startTimer()
+                    text = "  PAUSE  "
                 }
             }
         }
 
-        windowManager.addView(overlay, params)
+        val stop = TextView(this).apply {
+            text = "  STOP  "
+            textSize = 12f
+            setTextColor(Color.rgb(255, 130, 110))
+            setPadding(8, 12, 8, 4)
+            setOnClickListener {
+                timer?.cancel()
+                remaining = 20 * 60 * 1000L
+                running = false
+                updateTime()
+                statusText.text = "● STOPPED"
+                pause.text = "  RESUME  "
+            }
+        }
 
-        timer = object : CountDownTimer(20 * 60 * 1000L, 1000) {
-            override fun onTick(millisUntilFinished: Long) {
-                val minutes = millisUntilFinished / 60000
-                val seconds = (millisUntilFinished % 60000) / 1000
+        controls.addView(pause)
+        controls.addView(stop)
 
-                overlay?.text = String.format("%02d:%02d", minutes, seconds)
+        container.addView(title)
+        container.addView(timeText)
+        container.addView(statusText)
+        container.addView(controls)
+
+        overlay = container
+
+        container.setOnTouchListener { view, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.tag = floatArrayOf(
+                        event.rawX,
+                        event.rawY,
+                        params.x.toFloat(),
+                        params.y.toFloat()
+                    )
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val p = view.tag as FloatArray
+                    params.x = (p[2] - (event.rawX - p[0])).toInt()
+                    params.y = (p[3] + (event.rawY - p[1])).toInt()
+                    wm.updateViewLayout(view, params)
+                    true
+                }
+
+                else -> false
+            }
+        }
+
+        wm.addView(container, params)
+        startTimer()
+    }
+
+    private fun startTimer() {
+        running = true
+        statusText.text = "● RUNNING"
+
+        timer?.cancel()
+
+        timer = object : CountDownTimer(remaining, 1000) {
+            override fun onTick(millis: Long) {
+                remaining = millis
+                updateTime()
             }
 
             override fun onFinish() {
-                overlay?.text = "00:00"
+                remaining = 0
+                running = false
+                updateTime()
+                statusText.text = "● COMPLETE"
             }
         }.start()
     }
 
+    private fun updateTime() {
+        val minutes = remaining / 60000
+        val seconds = (remaining % 60000) / 1000
+        timeText.text = String.format("%02d:%02d", minutes, seconds)
+    }
+
     override fun onDestroy() {
         timer?.cancel()
-        overlay?.let { windowManager.removeView(it) }
+        overlay?.let {
+            if (it.isAttachedToWindow) wm.removeView(it)
+        }
         overlay = null
         super.onDestroy()
     }
