@@ -20,11 +20,13 @@ class FloatingTimerService : Service() {
     private lateinit var wm: WindowManager
     private var overlay: LinearLayout? = null
     private var timer: CountDownTimer? = null
+
     private var remaining = 20 * 60 * 1000L
     private var running = false
 
     private lateinit var timeText: TextView
     private lateinit var statusText: TextView
+    private lateinit var pauseButton: TextView
 
     override fun onCreate() {
         super.onCreate()
@@ -44,40 +46,42 @@ class FloatingTimerService : Service() {
         params.y = 150
 
         val glass = GradientDrawable().apply {
-            setColor(Color.argb(205, 28, 30, 42))
-            cornerRadius = 55f
-            setStroke(2, Color.argb(100, 255, 255, 255))
+            setColor(Color.argb(220, 30, 32, 45))
+            cornerRadius = 45f
+            setStroke(2, Color.argb(120, 255, 255, 255))
         }
 
-        val container = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = glass
-            setPadding(38, 24, 38, 24)
+            setPadding(30, 18, 30, 18)
         }
 
+        // DRAG HANDLE
         val title = TextView(this).apply {
             text = "THINKYS TIMER"
             textSize = 11f
-            letterSpacing = 0.18f
-            setTextColor(Color.LTGRAY)
+            letterSpacing = 0.15f
             gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            setPadding(10, 8, 10, 12)
         }
 
         timeText = TextView(this).apply {
             text = "20:00"
             textSize = 29f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
             setPadding(0, 5, 0, 5)
         }
 
         statusText = TextView(this).apply {
             text = "● RUNNING"
             textSize = 10f
-            setTextColor(Color.rgb(255, 166, 65))
             gravity = Gravity.CENTER
+            setTextColor(Color.rgb(255, 170, 75))
         }
 
         val controls = LinearLayout(this).apply {
@@ -85,51 +89,57 @@ class FloatingTimerService : Service() {
             orientation = LinearLayout.HORIZONTAL
         }
 
-        val pause = TextView(this).apply {
-            text = "  PAUSE  "
-            textSize = 12f
+        pauseButton = TextView(this).apply {
+            text = " PAUSE "
+            textSize = 13f
+            gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setPadding(8, 12, 8, 4)
+            setPadding(12, 15, 12, 12)
+            isClickable = true
+
             setOnClickListener {
                 if (running) {
                     timer?.cancel()
                     running = false
                     statusText.text = "● PAUSED"
-                    text = "  RESUME  "
+                    text = " RESUME "
                 } else {
                     startTimer()
-                    text = "  PAUSE  "
                 }
             }
         }
 
-        val stop = TextView(this).apply {
-            text = "  STOP  "
-            textSize = 12f
-            setTextColor(Color.rgb(255, 130, 110))
-            setPadding(8, 12, 8, 4)
+        val stopButton = TextView(this).apply {
+            text = " STOP "
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(255, 125, 110))
+            setPadding(12, 15, 12, 12)
+            isClickable = true
+
             setOnClickListener {
                 timer?.cancel()
                 remaining = 20 * 60 * 1000L
                 running = false
                 updateTime()
                 statusText.text = "● STOPPED"
-                pause.text = "  RESUME  "
+                pauseButton.text = " RESUME "
             }
         }
 
-        controls.addView(pause)
-        controls.addView(stop)
+        controls.addView(pauseButton)
+        controls.addView(stopButton)
 
-        container.addView(title)
-        container.addView(timeText)
-        container.addView(statusText)
-        container.addView(controls)
+        root.addView(title)
+        root.addView(timeText)
+        root.addView(statusText)
+        root.addView(controls)
 
-        overlay = container
+        // DRAG ONLY USING THE TITLE
+        title.setOnTouchListener { view, event ->
 
-        container.setOnTouchListener { view, event ->
             when (event.action) {
+
                 MotionEvent.ACTION_DOWN -> {
                     view.tag = floatArrayOf(
                         event.rawX,
@@ -142,29 +152,37 @@ class FloatingTimerService : Service() {
 
                 MotionEvent.ACTION_MOVE -> {
                     val p = view.tag as FloatArray
+
                     params.x = (p[2] - (event.rawX - p[0])).toInt()
                     params.y = (p[3] + (event.rawY - p[1])).toInt()
-                    wm.updateViewLayout(view, params)
+
+                    wm.updateViewLayout(root, params)
                     true
                 }
+
+                MotionEvent.ACTION_UP -> true
 
                 else -> false
             }
         }
 
-        wm.addView(container, params)
+        overlay = root
+        wm.addView(root, params)
+
         startTimer()
     }
 
     private fun startTimer() {
         running = true
         statusText.text = "● RUNNING"
+        pauseButton.text = " PAUSE "
 
         timer?.cancel()
 
         timer = object : CountDownTimer(remaining, 1000) {
-            override fun onTick(millis: Long) {
-                remaining = millis
+
+            override fun onTick(millisUntilFinished: Long) {
+                remaining = millisUntilFinished
                 updateTime()
             }
 
@@ -173,6 +191,7 @@ class FloatingTimerService : Service() {
                 running = false
                 updateTime()
                 statusText.text = "● COMPLETE"
+                pauseButton.text = " RESUME "
             }
         }.start()
     }
@@ -180,14 +199,23 @@ class FloatingTimerService : Service() {
     private fun updateTime() {
         val minutes = remaining / 60000
         val seconds = (remaining % 60000) / 1000
-        timeText.text = String.format("%02d:%02d", minutes, seconds)
+
+        timeText.text = String.format(
+            "%02d:%02d",
+            minutes,
+            seconds
+        )
     }
 
     override fun onDestroy() {
         timer?.cancel()
+
         overlay?.let {
-            if (it.isAttachedToWindow) wm.removeView(it)
+            if (it.isAttachedToWindow) {
+                wm.removeView(it)
+            }
         }
+
         overlay = null
         super.onDestroy()
     }
